@@ -7,11 +7,18 @@ image: /headers/schema-validation.jpg
 
 import { PerformanceChart } from '@site/src/components/performance-chart';
 import { PERFORMANCE_DATA_VALIDATION_INDEXEDDB, PERFORMANCE_DATA_VALIDATION_MEMORY } from '@site/src/components/performance-data';
+import {Faq, FaqItem} from '@site/src/components/faq';
+import {DocsAnimation} from '@site/src/components/docs-animation';
+import {SchemaValidationLogo} from '@site/src/components/animations/schema-validation-logo';
 
 # Schema validation
 
 RxDB has multiple validation implementations that can be used to ensure that your document data is always matching the provided JSON 
 schema of your [RxCollection](./rx-collection.md).
+
+<DocsAnimation subtitle="An invalid document rejected by the schema">
+<SchemaValidationLogo />
+</DocsAnimation>
 
 The schema validation is **not a plugin** but comes in as a wrapper around any other `RxStorage` and it will then validate all data that is written into that storage. This is required for multiple reasons:
 - It allows us to run the validation inside of a [Worker RxStorage](./rx-storage-worker.md) instead of running it in the main JavaScript process.
@@ -137,8 +144,10 @@ Including a validator library also increases your JavaScript bundle size. Here's
 
 ## FAQ
 
-<details>
-<summary>What is schema validation and does ajv-formats use eval internally?</summary>
+<Faq>
+<FaqItem question="What is schema validation and does ajv-formats use eval internally?">
 
 Schema validation structurally guarantees that all document mutations strictly comply with the statically defined **[RxCollection](./rx-collection.md)** JSON Schema format before data is physically committed to the underlying `RxStorage`. Yes, both `ajv` (via `ajv-formats`) and `is-my-json-valid` rely natively on `eval()` or `new Function()` during compilation to aggressively optimize their validation runtimes. If your deployment environment enforces extremely strict `unsafe-eval` Content Security Policies (CSP), you must explicitly swap the validator wrapper to **`validate-z-schema`**, which strictly avoids `eval()` at the cost of marginally slower execution.
-</details>
+
+</FaqItem>
+</Faq>

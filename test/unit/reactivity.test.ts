@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { describeParallel } from './config.ts';
+import './config.ts';
 
 
 import {
@@ -34,7 +34,7 @@ addRxPlugin(RxDBLocalDocumentsPlugin);
  * double dollar sign $.
  * Used for stuff like signals etc.
  */
-describeParallel('reactivity.test.ts', () => {
+describe('reactivity.test.ts', () => {
     type ReactivityType = {
         obs: Observable<any>;
         init: any;
@@ -197,7 +197,7 @@ describeParallel('reactivity.test.ts', () => {
             await waitUntil(() => !!querySignal.value);
             assert.deepStrictEqual(querySignal.value, []);
             await collection.insert(schemaObjects.humanData());
-            assert.deepStrictEqual(querySignal.value.length, 1);
+            await waitUntil(() => querySignal.value.length === 1);
 
             // ensure unsubscribe is called when signal gets garbage collected
             querySignal = {} as any;

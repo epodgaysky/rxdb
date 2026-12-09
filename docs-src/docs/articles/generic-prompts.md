@@ -1,6 +1,13 @@
-# Generic Prompts for Github Repos
+---
+title: Generic Prompts for GitHub Repos - Reusable Agent Prompts for Any Project
+slug: generic-prompts.html
+description: Generic prompts you can give your AI agent to improve any GitHub or open source project, from build cleanup to bug fixes and performance.
+image: /headers/generic-prompts.jpg
+---
 
-Prompts that are useful for any github or open source project which you can give your agent to improve the project.
+# Generic Prompts for GitHub Repos
+
+Prompts that are useful for any GitHub or open source project which you can give your agent to improve the project.
 
 
 ## Clean up
@@ -79,6 +86,24 @@ Add the improvement to the changelog.
 ## Code Quality
 
 ## Security
+
+### Find and fix a security issue
+
+Agents tend to report theoretical security problems that no attacker can trigger in practice. This prompt forces the agent to prove each finding with a reproduction before it is allowed to fix anything.
+
+```txt
+Do a security review of FEATURE_NAME and make a list of possible security findings, ranked by severity.
+For each finding explain how an attacker could exploit it in practice.
+Findings that require the attacker to already run arbitrary code inside of the same process do not count.
+Pick the most severe finding and write a test case that reproduces the problem.
+In the test case you can only use the public API.
+First run the test case without a fix and show me the output. Then apply a fix and run the test case again and show me the output.
+
+- Ensure all other tests run successful.
+- Do not add new dependencies as part of the fix.
+- Add the fix to the changelog.
+- Ensure the linting is ok.
+```
 
 ## SEO
 

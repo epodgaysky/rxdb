@@ -203,7 +203,7 @@ export const ERROR_MESSAGES = {
         docs: ''
     },
     MQ4: {
-        message: 'Invalid argument. Expected instanceof mquery or plain object',
+        message: 'Invalid argument. Expected instance of mquery or plain object',
         cause: '',
         fix: '',
         docs: ''
@@ -265,7 +265,7 @@ export const ERROR_MESSAGES = {
         docs: 'https://rxdb.info/rx-collection.html?console=errors&code=DB5'
     },
     DB6: {
-        message: 'RxDatabase.addCollections(): another instance created this collection with a different schema. Read thishttps://rxdb.info/rx-schema.html?console=qa#faq ',
+        message: 'RxDatabase.addCollections(): another instance created this collection with a different schema. Read this: https://rxdb.info/rx-schema.html?console=qa#faq',
         cause: 'The schema hash does not match the schema stored in the internal database.',
         fix: 'If you changed the schema, you must increment the version number. If not, check why the hash is different.',
         docs: 'https://rxdb.info/rx-schema.html?console=errors&code=DB6#faq'
@@ -711,19 +711,19 @@ export const ERROR_MESSAGES = {
         message: 'You must create the collections before you can import their data',
         cause: 'Importing data into a non-existent collection.',
         fix: 'Create the collection before importing.',
-        docs: 'https://rxdb.info/backup.html?console=errors&code=JD1'
+        docs: 'https://rxdb.info/json-import-export.html?console=errors&code=JD1'
     },
     JD2: {
         message: 'RxCollection.importJSON(): the imported json relies on a different schema',
         cause: 'The imported data schema does not match the collection schema.',
         fix: 'Ensure schemas match.',
-        docs: 'https://rxdb.info/backup.html?console=errors&code=JD2'
+        docs: 'https://rxdb.info/json-import-export.html?console=errors&code=JD2'
     },
     JD3: {
         message: 'RxCollection.importJSON(): json.passwordHash does not match the own',
         cause: 'Password mismatch in import.',
         fix: 'Use the same password.',
-        docs: 'https://rxdb.info/backup.html?console=errors&code=JD3'
+        docs: 'https://rxdb.info/json-import-export.html?console=errors&code=JD3'
     },
 
     // plugins/leader-election.js
@@ -822,6 +822,12 @@ export const ERROR_MESSAGES = {
         fix: 'Check the error details in the .errors observable.',
         docs: 'https://rxdb.info/replication.html?console=errors&code=RC_PULL'
     },
+    RC_START: {
+        message: 'RxReplication could not be started - see .errors for more details',
+        cause: 'An error was thrown while the replication was starting, for example while setting up its meta storage.',
+        fix: 'Check the error details in .errors. Calling start() again retries the start.',
+        docs: 'https://rxdb.info/replication.html?console=errors&code=RC_START'
+    },
     RC_STREAM: {
         message: 'RxReplication pull stream$ threw an error - see .errors for more details',
         cause: 'The pull stream of the replication threw an error.',
@@ -845,6 +851,12 @@ export const ERROR_MESSAGES = {
         cause: 'A WebRTC peer connection error occurred.',
         fix: 'Check the network connection and WebRTC configuration.',
         docs: 'https://rxdb.info/replication-webrtc.html?console=errors&code=RC_WEBRTC_PEER'
+    },
+    RC_WEBRTC_NOSTR: {
+        message: 'getConnectionHandlerNostr() was called with invalid options',
+        cause: 'No relay url was given or the eventKind is not in the ephemeral range of 20000-29999.',
+        fix: 'Pass at least one relay url and use an eventKind between 20000 and 29999.',
+        docs: 'https://rxdb.info/replication-webrtc.html?console=errors&code=RC_WEBRTC_NOSTR'
     },
     RC_COUCHDB_1: {
         message: 'replicateCouchDB() url must end with a slash like \'https://example.com/mydatabase/\'',
@@ -875,6 +887,18 @@ export const ERROR_MESSAGES = {
         cause: 'The server rejected the replication request.',
         fix: 'Check server permissions and logs.',
         docs: 'https://rxdb.info/replication.html?console=errors&code=RC_FORBIDDEN'
+    },
+    RC_PUSH_AWAIT: {
+        message: 'awaitDocumentPushed() can only be used on a replication that has a push handler.',
+        cause: 'The replication was started with pull only, so documents are never pushed to the server.',
+        fix: 'Only call awaitDocumentPushed() on replications that define a push handler.',
+        docs: 'https://rxdb.info/replication.html?console=errors&code=RC_PUSH_AWAIT'
+    },
+    RC_WEBSOCKET_TIMEOUT: {
+        message: 'RxReplication websocket client could not open the connection in time',
+        cause: 'The websocket server did not accept the connection before the connectionTimeout was reached.',
+        fix: 'Check if the server is reachable. The client retries the connection on its own.',
+        docs: 'https://rxdb.info/replication-websocket.html?console=errors&code=RC_WEBSOCKET_TIMEOUT'
     },
 
     // plugins/dev-mode/check-schema.js
@@ -1205,8 +1229,8 @@ export const ERROR_MESSAGES = {
         docs: 'https://rxdb.info/rx-storage-sqlite.html?console=errors&code=SQL1'
     },
     SQL2: {
-        message: 'The trial version of the SQLite storage is limited to contain 300 documents',
-        cause: 'You reached the document limit of the trial version.',
+        message: 'The trial version of the SQLite storage is limited to contain 500 non-deleted documents',
+        cause: 'You reached the document limit of the trial version. Deleted documents do not count towards this limit.',
         fix: 'Upgrade to the full version.',
         docs: 'https://rxdb.info/rx-storage-sqlite.html?console=errors&code=SQL2'
     },
@@ -1280,7 +1304,7 @@ export const ERROR_MESSAGES = {
         docs: 'https://rxdb.info/replication-google-drive.html?console=errors&code=GDR11'
     },
     GDR18: {
-        message: 'Max batch size exxeeded for google drive sync',
+        message: 'Max batch size exceeded for google drive sync',
         cause: '',
         fix: 'Reduce the batchSize to be lower',
         docs: 'https://rxdb.info/replication-google-drive.html?console=errors&code=GDR18'

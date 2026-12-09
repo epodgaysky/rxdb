@@ -11,6 +11,7 @@ import type {
     RxCollection,
     RxDumpDatabase,
     RxDumpDatabaseAny,
+    RxDumpOptions,
     BackupOptions,
     RxStorage,
     RxStorageInstance,
@@ -43,7 +44,8 @@ import {
     getDefaultRevision,
     getDefaultRxDocumentMeta,
     defaultHashSha256,
-    RXDB_VERSION
+    RXDB_VERSION,
+    deepEqual
 } from './plugins/utils/index.ts';
 import {
     newRxError
@@ -459,7 +461,17 @@ export class RxDatabaseBase<
                     const collectionName = docInDb.data.name;
                     const schema = (schemas as any)[collectionName];
                     // collection already exists but has different schema
-                    if (docInDb.data.schemaHash !== await schema.hash) {
+                    if (
+                        docInDb.data.schemaHash !== await schema.hash &&
+                        /**
+                         * sortObject() uses localeCompare() which depends on the device locale,
+                         * so the same schema can produce a different key order and hash
+                         * on another device. Only when the hashes differ, we compare the content
+                         * so that this expensive check does not run on each startup.
+                         * @link https://github.com/pubkey/rxdb/issues/9128
+                         */
+                        !deepEqual(docInDb.data.schema, schema.jsonSchema)
+                    ) {
                         throw newRxError('DB6', {
                             database: this.name,
                             collection: collectionName,
@@ -527,9 +539,18 @@ export class RxDatabaseBase<
     /**
      * Export database to a JSON friendly format.
      */
-    exportJSON(_collections?: string[]): Promise<RxDumpDatabase<Collections>>;
-    exportJSON(_collections?: string[]): Promise<RxDumpDatabaseAny<Collections>>;
-    exportJSON(_collections?: string[]): Promise<any> {
+    exportJSON(
+        _collectionsOrOptions?: string[] | RxDumpOptions,
+        _options?: RxDumpOptions
+    ): Promise<RxDumpDatabase<Collections>>;
+    exportJSON(
+        _collectionsOrOptions?: string[] | RxDumpOptions,
+        _options?: RxDumpOptions
+    ): Promise<RxDumpDatabaseAny<Collections>>;
+    exportJSON(
+        _collectionsOrOptions?: string[] | RxDumpOptions,
+        _options?: RxDumpOptions
+    ): Promise<any> {
         throw pluginMissing('json-dump');
     }
 
@@ -755,6 +776,9 @@ export async function createRxDatabaseStorageInstance<Internals, InstanceCreatio
  * In development, add the dev-mode plugin via `addRxPlugin()` **before** calling
  * this function. The dev-mode plugin enables schema validation, detailed error
  * messages, and other helpful runtime checks that are stripped from production builds.
+ *
+ * Need help? The RxDB Discord is the fastest place to reach the maintainers.
+ * @see https://rxdb.info/chat/?console=code RxDB Discord community and support
  *
  * @example
  * ```ts

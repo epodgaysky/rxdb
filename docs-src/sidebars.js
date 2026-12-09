@@ -429,6 +429,12 @@ const sidebars = {
 
         {
           type: 'doc',
+          id: 'json-import-export',
+          label: 'JSON Import/Export'
+        },
+
+        {
+          type: 'doc',
           id: 'backup',
           label: 'Backup'
         },
@@ -504,12 +510,9 @@ const sidebars = {
           label: 'React'
         },
         {
-          type: 'link',
-          label: 'TanStack DB',
-          href: 'https://tanstack.com/db/latest/docs/collections/rxdb-collection',
-          customProps: {
-            target: '_blank'
-          }
+          type: 'ref',
+          id: 'articles/tanstack-db/rxdb-collection-for-tanstack-db',
+          label: 'TanStack DB'
         }
       ]
     },
@@ -600,6 +603,31 @@ const sidebars = {
       type: 'category',
       label: 'Articles',
       items: [
+        {
+          type: 'category',
+          label: 'TanStack DB',
+          items: [
+            'articles/tanstack-db/rxdb-collection-for-tanstack-db',
+            'articles/tanstack-db/what-is-tanstack-db',
+            'articles/tanstack-db/persist-tanstack-db-indexeddb',
+            'articles/tanstack-db/tanstack-db-sqlite',
+            'articles/tanstack-db/tanstack-db-pglite',
+            'articles/tanstack-db/tanstack-db-offline-first',
+            'articles/tanstack-db/sync-tanstack-db',
+            'articles/tanstack-db/tanstack-db-graphql',
+            'articles/tanstack-db/tanstack-db-supabase-offline',
+            'articles/tanstack-db/tanstack-db-couchdb-sync',
+            'articles/tanstack-db/tanstack-db-p2p-webrtc',
+            'articles/tanstack-db/tanstack-db-conflict-resolution',
+            'articles/tanstack-db/tanstack-db-multi-tab',
+            'articles/tanstack-db/tanstack-db-encryption',
+            'articles/tanstack-db/tanstack-db-react-native',
+            'articles/tanstack-db/tanstack-db-electron',
+            'articles/tanstack-db/tanstack-db-capacitor',
+            'articles/tanstack-db/tanstack-db-pwa',
+            'articles/tanstack-db/tanstack-query-offline-persistence-upgrade'
+          ],
+        },
         'articles/browser-database',
         'articles/local-first-future',
         'why-nosql',
@@ -637,12 +665,22 @@ const sidebars = {
         'articles/firestore-alternative',
         'articles/firebase-realtime-database-alternative',
         'articles/offline-database',
+        'articles/ddil-database',
         'articles/zero-latency-local-first',
         'articles/indexeddb-max-storage-limit',
         'articles/json-based-database',
         'articles/reactjs-storage',
         'articles/indexeddb-alternative',
-        'articles/generic-prompts'
+        'articles/indexeddb/indexeddb-tutorial',
+        'articles/indexeddb/best-indexeddb-wrapper',
+        'articles/indexeddb/indexeddb-sync',
+        'articles/indexeddb/indexeddb-typescript',
+        'articles/indexeddb/indexeddb-encryption',
+        'articles/indexeddb/indexeddb-relationships',
+        'articles/indexeddb/indexeddb-query',
+        'articles/generic-prompts',
+        'articles/electron-sqlite',
+        'articles/realm-to-rxdb-migration'
       ],
     },
     'contribute',

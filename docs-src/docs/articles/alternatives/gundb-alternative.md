@@ -1,9 +1,12 @@
 ---
 title: RxDB as a GUN (gundb) Alternative for JavaScript Apps
 slug: gundb-alternative.html
-description: Compare RxDB and GUN (gundb) for JavaScript apps. Get typed schemas, MongoDB-style queries, encryption, and P2P replication via WebRTC and Nostr.
+description: Compare RxDB and GUN (gundb) for JavaScript apps. Get typed schemas, MongoDB-style queries, encryption, and P2P WebRTC replication with Nostr signaling.
 image: /headers/gundb-alternative.jpg
 ---
+
+import {Faq, FaqItem} from '@site/src/components/faq';
+import {ComparisonTable} from '@site/src/components/comparison-table';
 
 # RxDB as a GUN (gundb) Alternative for JavaScript Apps
 
@@ -11,11 +14,7 @@ Developers who reach for [GUN](https://gun.eco/) usually want one thing: a JavaS
 
 This guide walks through where GUN came from, where it falls short for production JavaScript apps, and how [RxDB](https://rxdb.info/) covers the same [offline-first](../../offline-first.md) and peer-to-peer use cases with a typed API, JSON Schema validation, and well-documented [replication](../../replication.md) plugins.
 
-<center>
-    <a href="https://rxdb.info/">
-        <img src="/files/logo/rxdb_javascript_database.svg" alt="RxDB JavaScript Database" width="220" />
-    </a>
-</center>
+<RxdbLogo alt="RxDB JavaScript Database" />
 
 ## A Short History of GUN
 
@@ -55,6 +54,8 @@ There is no official devtools panel, no schema explorer, and no migration runner
 
 GUN ships informal type definitions through community packages. The graph traversal API is dynamic enough that type inference rarely catches mistakes. Developers used to typed end-to-end pipelines lose that safety net the moment they touch GUN code.
 
+The numbers reflect this. As of July 30, 2026, [GUN](https://github.com/amark/gun) has 19,086 GitHub stars while [RxDB](https://github.com/pubkey/rxdb) has 23,296, and the `gun` package was downloaded 211,905 times on npm in the last 30 days compared to 270,494 downloads of `rxdb` ([npm trends](https://npmtrends.com/gun-vs-rxdb)).
+
 ## Where RxDB Helps
 
 RxDB targets the same set of use cases (offline reads, real time updates, peer-to-peer sync) and addresses the points above directly.
@@ -64,7 +65,7 @@ RxDB targets the same set of use cases (offline reads, real time updates, peer-t
 - **MongoDB-style queries**: Use `$gt`, `$in`, `$regex`, sorting, and compound indexes through the [RxQuery](../../rx-query.md) API. Queries return observables that re-emit when matching data changes.
 - **CRDT plugin**: For collaborative apps that need formal merge semantics, the [CRDT plugin](../../crdt.md) provides documented operations on counters, sets, and lists.
 - **Encryption**: The [encryption plugin](../../encryption.md) encrypts selected fields at rest using AES.
-- **WebRTC P2P replication**: The [WebRTC replication plugin](../../replication-webrtc.md) syncs collections directly between browser peers without a central data server.
+- **WebRTC P2P replication**: The [WebRTC replication plugin](../../replication-webrtc.md) syncs collections directly between browser peers without a central data server. Peers find each other over a signaling server or over [Nostr relays](../../replication-webrtc.md#signaling-over-nostr-relays).
 - **Conflict handling**: Custom conflict resolution is configured per collection through the [revisions and conflict handler API](../../transactions-conflicts-revisions.md).
 
 ## Code Sample: Schema and Reactive Query
@@ -120,16 +121,15 @@ The [WebRTC replication plugin](../../replication-webrtc.md) gives you the same 
 ```ts
 import {
   replicateWebRTC,
-  getConnectionHandlerSimplePeer,
-  createSimplePeerWrtc
+  getConnectionHandlerSimplePeer
 } from 'rxdb/plugins/replication-webrtc';
 
 const replicationPool = await replicateWebRTC({
   collection: db.notes,
   topic: 'notes-room-42', // peers sharing a topic sync with each other
   connectionHandlerCreator: getConnectionHandlerSimplePeer({
-    signalingServerUrl: 'wss://signaling.rxdb.info/',
-    wrtc: createSimplePeerWrtc(),
+    // your own signaling server, see startSignalingServerSimplePeer()
+    signalingServerUrl: 'wss://signaling.example.com/'
   }),
   pull: {},
   push: {}
@@ -140,46 +140,61 @@ replicationPool.error$.subscribe(err => {
 });
 ```
 
-Peers join a topic, the signaling server pairs them, and from there the data exchange runs directly between browsers. For a transport that does not require running your own signaling server, the Nostr replication plugin routes updates through public Nostr relays.
+Peers join a topic, the [signaling server](../../replication-webrtc.md#signaling-server) pairs them, and from there the data exchange runs directly between browsers.
+
+If you do not want to run a signaling server, the peers can find each other over [Nostr relays](../../replication-webrtc.md#signaling-over-nostr-relays) instead. Only the WebRTC offers, answers, and ICE candidates go over the relays, as signed and encrypted ephemeral events. The documents themselves still go directly from peer to peer.
+
+```ts
+import {
+  replicateWebRTC,
+  getConnectionHandlerNostr
+} from 'rxdb/plugins/replication-webrtc';
+
+const replicationPool = await replicateWebRTC({
+  collection: db.notes,
+  topic: 'notes-room-42',
+  connectionHandlerCreator: getConnectionHandlerNostr({
+    // public Nostr relays
+    relays: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom']
+  }),
+  pull: {},
+  push: {}
+});
+```
 
 ## FAQ
 
-<details>
-<summary>Does RxDB support P2P like GUN?</summary>
+<Faq>
+<FaqItem question="Does RxDB support P2P like GUN?">
 
-Yes. The [WebRTC replication plugin](../../replication-webrtc.md) syncs collections directly between browser peers. Both run without a central data server, and both reuse the same RxDB sync protocol used for HTTP and GraphQL backends.
+Yes. The [WebRTC replication plugin](../../replication-webrtc.md) syncs collections directly between browser peers. It runs without a central data server and reuses the same RxDB sync protocol that is used for HTTP and GraphQL backends. The peers find each other over a signaling server or over public or self-hosted Nostr relays.
 
-</details>
+</FaqItem>
+<FaqItem question="Can RxDB run without a central server?">
 
-<details>
-<summary>Can RxDB run without a central server?</summary>
+Yes. RxDB stores data locally in IndexedDB, OPFS, SQLite, or memory, and any [replication](../../replication.md) is optional. With the WebRTC plugin and signaling over public [Nostr relays](../../replication-webrtc.md#signaling-over-nostr-relays), multiple clients can sync directly with each other and never contact a backend you operate.
 
-Yes. RxDB stores data locally in IndexedDB, OPFS, SQLite, or memory, and any [replication](../../replication.md) is optional. With the WebRTC or Nostr plugins, multiple clients can sync directly with each other and never contact a backend you operate.
-
-</details>
-
-<details>
-<summary>How do I migrate data from GUN?</summary>
+</FaqItem>
+<FaqItem question="How do I migrate data from GUN?">
 
 Export your GUN graph to a JSON file by walking the root nodes you care about and serializing each subgraph. Then map the flat documents onto an RxDB collection schema and bulk insert them with `collection.bulkInsert(docs)`. Because GUN graphs use references between nodes, denormalize linked nodes into embedded fields or split them across collections that match your query patterns.
 
-</details>
-
-<details>
-<summary>Does RxDB have built-in user accounts like SEA?</summary>
+</FaqItem>
+<FaqItem question="Does RxDB have built-in user accounts like SEA?">
 
 RxDB does not bundle a full identity module. It pairs with any auth system you already use (JWT, OAuth, custom tokens) by passing credentials into the replication handler headers. For data confidentiality, the [encryption plugin](../../encryption.md) encrypts selected fields with AES, and signed payloads can be added on top in the replication layer when needed.
 
-</details>
-
-<details>
-<summary>How does RxDB handle conflicts in P2P sync?</summary>
+</FaqItem>
+<FaqItem question="How does RxDB handle conflicts in P2P sync?">
 
 Each collection has a conflict handler. The default keeps the newer revision, and you can replace it with a custom function that merges fields, picks a winner based on metadata, or runs CRDT operations through the [CRDT plugin](../../crdt.md). The full model is described in [transactions, conflicts and revisions](../../transactions-conflicts-revisions.md).
 
-</details>
+</FaqItem>
+</Faq>
 
 ## Comparison Table
+
+<ComparisonTable>
 
 | Topic                    | GUN (gundb)                              | RxDB                                                                 |
 | ------------------------ | ---------------------------------------- | -------------------------------------------------------------------- |
@@ -190,11 +205,13 @@ Each collection has a conflict handler. The default keeps the newer revision, an
 | Reactivity               | Subscriptions on nodes                   | RxJS observables on documents and queries                            |
 | Conflict resolution      | Built-in HAM merge, opaque rules         | Pluggable handler plus optional [CRDT plugin](../../crdt.md)            |
 | Encryption               | SEA module                               | [Encryption plugin](../../encryption.md), AES on selected fields        |
-| P2P transport            | Built-in WebSocket and WebRTC peers      | [WebRTC](../../replication-webrtc.md) plugins |
+| P2P transport            | Built-in WebSocket and WebRTC peers      | [WebRTC](../../replication-webrtc.md) plugin, signaling server or Nostr relays |
 | Server-based sync        | Optional relay peers                     | HTTP, GraphQL, CouchDB, Firestore, and custom backends               |
 | Storage backends         | IndexedDB, file, in-memory               | IndexedDB, OPFS, SQLite, Dexie, LocalStorage, Memory, and more       |
 | Tooling                  | Minimal, source-level debugging          | Devtools, logger, schema validator, migration runner                 |
 | License                  | ZLIB and Apache 2.0                      | Apache 2.0 with paid premium plugins                                 |
+
+</ComparisonTable>
 
 ## Follow Up
 

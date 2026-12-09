@@ -5,6 +5,8 @@ description: Looking for an IndexedDB alternative? Discover why RxDB offers supe
 image: /headers/indexeddb-alternative.jpg
 ---
 
+import {ComparisonTable} from '@site/src/components/comparison-table';
+
 # IndexedDB Alternatives
 
 IndexedDB is the standard [browser storage](../articles/browser-storage.md) API for storing significant amounts of structured data, including files/blobs. It is available in every modern browser.
@@ -23,7 +25,7 @@ Because of that, relying on raw IndexedDB (or thin wrappers) often leads to sign
 2.  **Missing Observability**: Standard IndexedDB provides no way to listen to data changes. You have to build your own event bus to update the UI when data changes.
 3.  **Complex Transaction Management**: You must explicitly create transactions for every read or write, which is repetitive and error-prone.
 4.  **No Schema Enforcement**: IndexedDB is schema-less. You can store anything, which sounds good until your app crashes because of inconsistent data structures.
-5.  **Limited Querying**: You can only query by simple key ranges. Complex queries (like "find users older than 18 and sort by name") require manually iterating over cursors, which is slow and code-heavy. See [Slow IndexedDB](../slow-indexeddb.md).
+5.  **Limited Querying**: You can only query by simple key ranges. Complex queries (like "find users older than 18 and sort by name") require [manually iterating over cursors](./indexeddb/indexeddb-query.md), which is slow and code-heavy. See [Slow IndexedDB](../slow-indexeddb.md).
 
 RxDB solves all of these problems while maintaining the benefits of a local database.
 
@@ -129,7 +131,7 @@ console.log(user.age.toFixed(2));
 
 ### 7. Encryption & Compression
 
-Storing sensitive data? RxDB has [Encryption](../encryption.md) built-in. You provide a password, and the data is stored encrypted at rest.
+Storing sensitive data? Raw IndexedDB writes everything to disk in plain text, so RxDB adds [IndexedDB encryption](./indexeddb/indexeddb-encryption.md) with a built-in [encryption plugin](../encryption.md). You provide a password, and the flagged fields are stored encrypted at rest.
 Storing lots of data? The [Key-Compression](../key-compression.md) plugin shrinks your JSON keys to minimize storage usage, often reducing database size by 40%+.
 
 ## Other Alternatives
@@ -158,6 +160,8 @@ OPFS is a new high-performance file system API for the web.
 
 ## Comparison
 
+<ComparisonTable>
+
 | Feature | Raw IndexedDB | <img src="../files/logo/logo.svg" alt="RxDB" width="20" /> **RxDB** |
 | :--- | :--- | :--- |
 | **Api Style** | Event-based / Callback | Promise / Observable |
@@ -168,8 +172,10 @@ OPFS is a new high-performance file system API for the web.
 | **Schema** | ❌ None | ✅ [JSON Schema](../rx-schema.md) |
 | **Migrations** | ⚠️ Manual | ✅ [Declarative](../migration-schema.md) |
 | **Multi-Tab Sync**| ❌ Manual | ✅ Automatic |
-| **Encryption** | ❌ None | ✅ [Built-in](../encryption.md) |
+| **Encryption** | ❌ None | ✅ [Built-in](./indexeddb/indexeddb-encryption.md) |
 | **TypeScript** | ⚠️ Partial | ✅ Full Support |
+
+</ComparisonTable>
 
 ## Conclusion
 

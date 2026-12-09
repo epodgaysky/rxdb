@@ -1,6 +1,6 @@
 import assert from 'assert';
 
-import config, { describeParallel } from './config.ts';
+import config from './config.ts';
 import {
     addRxPlugin,
     randomToken,
@@ -169,7 +169,7 @@ declare type NestedDoc = {
 
 const testContext = 'rx-storage-implementations.test.ts';
 
-describeParallel('rx-storage-implementations.test.ts (implementation: ' + config.storage.name + ')', () => {
+describe('rx-storage-implementations.test.ts (implementation: ' + config.storage.name + ')', () => {
     describe('RxStorageInstance', () => {
         describe('creation', () => {
             it('open and close', async () => {
@@ -1120,6 +1120,59 @@ describeParallel('rx-storage-implementations.test.ts (implementation: ' + config
                 assert.ok(error);
                 assert.strictEqual(error.status, 409);
                 storageInstance.close();
+            });
+            /**
+             * The schema migration and the replication push
+             * run multiple bulkWrite() calls in parallel.
+             * @link https://github.com/pubkey/rxdb/issues/9145
+             */
+            it('#9145 must persist all documents of parallel bulkWrite() calls with multiInstance: false', async () => {
+                const storageInstance = await config.storage.getStorage().createStorageInstance<TestDocType>({
+                    databaseInstanceToken: randomToken(10),
+                    databaseName: randomToken(12),
+                    collectionName: randomToken(12),
+                    schema: getPseudoSchemaForVersion<TestDocType>(0, 'key'),
+                    options: {},
+                    multiInstance: false,
+                    devMode: true
+                });
+
+                /**
+                 * Run a read first so that storages which cache
+                 * their internal state already have it initialized,
+                 * like it is the case when the migration writes.
+                 */
+                await storageInstance.findDocumentsById(['foobar'], false);
+
+                const batchAmount = 5;
+                const docsPerBatch = 50;
+                const allIds: string[] = [];
+                const results = await Promise.all(
+                    new Array(batchAmount).fill(0).map((_v, batchNr) => {
+                        const writeRows = new Array(docsPerBatch).fill(0).map((_v2, i) => {
+                            const key = 'b' + batchNr + '-d' + (i + '').padStart(3, '0');
+                            allIds.push(key);
+                            const document: RxDocumentWriteData<TestDocType> = {
+                                key,
+                                value: 'value-' + key,
+                                _deleted: false,
+                                _attachments: {},
+                                _rev: EXAMPLE_REVISION_1,
+                                _meta: {
+                                    lwt: now()
+                                }
+                            };
+                            return { document };
+                        });
+                        return storageInstance.bulkWrite(writeRows, testContext);
+                    })
+                );
+                results.forEach(result => assert.deepStrictEqual(result.error, []));
+
+                const found = await storageInstance.findDocumentsById(allIds, false);
+                assert.strictEqual(found.length, batchAmount * docsPerBatch);
+
+                await storageInstance.close();
             });
         });
         describe('.prepareQuery()', () => {
@@ -3218,6 +3271,15 @@ describeParallel('rx-storage-implementations.test.ts (implementation: ' + config
                 }));
                 const deleteResult = await storageInstance.bulkWrite(deleteRows, testContext);
                 assert.deepStrictEqual(deleteResult.error, [], 'all deletes must succeed');
+
+                /**
+                 * cleanup(0) only removes documents with a lwt below the now() of the storage.
+                 * The storage can use another instance of now() with its own sub-millisecond counter
+                 * (like the premium storages in the integration tests), so wait until the
+                 * deletion time is in the past.
+                 */
+                const maxDeletedLwt = Math.max(...deleteRows.map(row => row.document._meta.lwt));
+                await waitUntil(() => Date.now() > maxDeletedLwt);
 
                 /**
                  * Run cleanup(0) to remove all deleted docs.

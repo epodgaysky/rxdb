@@ -3,7 +3,7 @@ import {
     clone
 } from 'async-test-util';
 
-import config, { describeParallel } from './config.ts';
+import config from './config.ts';
 import {
     schemas,
     HumanDocumentType
@@ -28,7 +28,7 @@ import type {
 } from '../../plugins/core/index.mjs';
 
 
-describeParallel('query-planner.test.js', () => {
+describe('query-planner.test.js', () => {
     function getHumanSchemaWithIndexes(
         indexes: string[][]
     ): RxJsonSchema<RxDocumentData<HumanDocumentType>> {
@@ -458,6 +458,127 @@ describeParallel('query-planner.test.js', () => {
             assert.strictEqual(queryPlan.endKeys[1], INDEX_MAX);
             assert.ok(queryPlan.inclusiveStart);
         });
+        it('should use the min/max of $in values as the scan range', () => {
+            const schema = getHumanSchemaWithIndexes([['firstName']]);
+            const query = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {
+                        firstName: {
+                            $in: ['carol', 'alice', 'bob']
+                        },
+                        _deleted: false
+                    }
+                }
+            );
+            const queryPlan = getQueryPlan(
+                schema,
+                query
+            );
+            assert.deepStrictEqual(queryPlan.index, ['_deleted', 'firstName', 'passportId']);
+            assert.strictEqual(queryPlan.startKeys[1], 'alice');
+            assert.strictEqual(queryPlan.endKeys[1], 'carol');
+            assert.ok(queryPlan.inclusiveStart);
+            assert.ok(queryPlan.inclusiveEnd);
+            /**
+             * The scanned range can contain documents whose value
+             * lies between the $in values without being one of them,
+             * so the selector must never count as satisfied by the index.
+             */
+            assert.strictEqual(queryPlan.selectorSatisfiedByIndex, false);
+        });
+        it('should use the min/max of numeric $in values as the scan range', () => {
+            const schema = getHumanSchemaWithIndexes([['age']]);
+            const query = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {
+                        age: {
+                            $in: [30, 10, 20]
+                        },
+                        _deleted: false
+                    }
+                }
+            );
+            const queryPlan = getQueryPlan(
+                schema,
+                query
+            );
+            assert.deepStrictEqual(queryPlan.index, ['_deleted', 'age', 'passportId']);
+            assert.strictEqual(queryPlan.startKeys[1], 10);
+            assert.strictEqual(queryPlan.endKeys[1], 30);
+            assert.strictEqual(queryPlan.selectorSatisfiedByIndex, false);
+        });
+        it('should keep the full scan range for mixed-type or empty $in values', () => {
+            const schema = getHumanSchemaWithIndexes([['firstName']]);
+            const mixedQuery = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {
+                        firstName: {
+                            $in: ['alice', 5]
+                        } as any,
+                        _deleted: false
+                    }
+                }
+            );
+            const mixedPlan = getQueryPlan(schema, mixedQuery);
+            assert.strictEqual(mixedPlan.startKeys[1], INDEX_MIN);
+            assert.strictEqual(mixedPlan.endKeys[1], INDEX_MAX);
+
+            const emptyQuery = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {
+                        firstName: {
+                            $in: []
+                        },
+                        _deleted: false
+                    }
+                }
+            );
+            const emptyPlan = getQueryPlan(schema, emptyQuery);
+            assert.strictEqual(emptyPlan.startKeys[1], INDEX_MIN);
+            assert.strictEqual(emptyPlan.endKeys[1], INDEX_MAX);
+        });
+        it('#8631 should rate a $in bounded plan higher than a full scan so the index is used', () => {
+            const schema = getHumanSchemaWithIndexes([['firstName', 'age']]);
+            const queryWithIn = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {
+                        firstName: {
+                            $in: ['aaron', 'jack', 'carol']
+                        },
+                        age: {
+                            $lt: 5
+                        }
+                    },
+                    index: ['firstName', 'age']
+                }
+            );
+            const planWithIn = getQueryPlan(schema, queryWithIn);
+
+            const queryNoSelector = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {},
+                    index: ['firstName', 'age']
+                }
+            );
+            const planNoSelector = getQueryPlan(schema, queryNoSelector);
+
+            const ratingWithIn = rateQueryPlan(schema, queryWithIn, planWithIn);
+            const ratingNoSelector = rateQueryPlan(schema, queryNoSelector, planNoSelector);
+
+            assert.strictEqual(planWithIn.startKeys[0], 'aaron');
+            assert.strictEqual(planWithIn.endKeys[0], 'jack');
+            assert.ok(
+                ratingWithIn > ratingNoSelector,
+                'query plan with $in bounds should be rated higher than a full scan. ' +
+                'Got ratingWithIn=' + ratingWithIn + ', ratingNoSelector=' + ratingNoSelector
+            );
+        });
         it('should have the correct start- and end keys when inclusiveStart and inclusiveEnd are false', () => {
             const schema = getHumanSchemaWithIndexes([['age']]);
             const query = normalizeMangoQuery<HumanDocumentType>(
@@ -731,6 +852,78 @@ describeParallel('query-planner.test.js', () => {
                 query
             );
             assert.strictEqual(queryPlan.sortSatisfiedByIndex, false);
+        });
+        it('should treat string and number fields with $eq as sort-irrelevant', () => {
+            const schema = getHumanSchemaWithIndexes([
+                ['firstName', 'age'],
+                ['age', 'lastName']
+            ]);
+            const stringEqQuery = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {
+                        firstName: 'alice',
+                        _deleted: false
+                    },
+                    sort: [
+                        { age: 'asc' }
+                    ]
+                }
+            );
+            const stringEqPlan = getQueryPlan(schema, stringEqQuery);
+            assert.deepStrictEqual(stringEqPlan.index, ['_deleted', 'firstName', 'age', 'passportId']);
+            assert.strictEqual(stringEqPlan.sortSatisfiedByIndex, true);
+
+            const numberEqQuery = normalizeMangoQuery<RxDocumentData<HumanDocumentType>>(
+                schema,
+                {
+                    selector: {
+                        age: 20,
+                        _deleted: false
+                    },
+                    sort: [
+                        { lastName: 'asc' }
+                    ]
+                }
+            );
+            const numberEqPlan = getQueryPlan(schema, numberEqQuery);
+            assert.deepStrictEqual(numberEqPlan.index, ['_deleted', 'age', 'lastName', 'passportId']);
+            assert.strictEqual(numberEqPlan.sortSatisfiedByIndex, true);
+        });
+        it('should return correctly sorted results when a $eq field makes the index order match the sort', async () => {
+            const db = await createRxDatabase({
+                name: randomToken(10),
+                storage: config.storage.getStorage()
+            });
+            const schema = clone(schemas.human);
+            schema.indexes = [['firstName', 'age']];
+            schema.required = ['firstName', 'lastName', 'passportId', 'age'];
+            const collections = await db.addCollections({
+                humans: {
+                    schema
+                }
+            });
+            const collection = collections.humans;
+            await collection.bulkInsert([
+                { passportId: 'a', firstName: 'alice', lastName: 'x', age: 30 },
+                { passportId: 'b', firstName: 'bob', lastName: 'x', age: 10 },
+                { passportId: 'c', firstName: 'alice', lastName: 'x', age: 10 },
+                { passportId: 'd', firstName: 'alice', lastName: 'x', age: 20 },
+                { passportId: 'e', firstName: 'carol', lastName: 'x', age: 5 }
+            ]);
+            const result = await collection.find({
+                selector: {
+                    firstName: 'alice'
+                },
+                sort: [
+                    { age: 'asc' }
+                ]
+            }).exec();
+            assert.deepStrictEqual(
+                result.map(doc => doc.passportId),
+                ['c', 'd', 'a']
+            );
+            await db.close();
         });
         it('rateQueryPlan should rate endKeys constraints ($lte) higher than no constraint', () => {
             const schema = getHumanSchemaWithIndexes([['age']]);

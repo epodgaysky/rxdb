@@ -3,7 +3,7 @@ import { Subject } from 'rxjs';
 import {
     DocumentCache,
     mapDocumentsDataToCacheDocs
-} from '../../src/doc-cache.ts';
+} from '../../plugins/core/index.mjs';
 import type {
     RxDocumentData,
     RxStorageChangeEvent
@@ -13,7 +13,7 @@ import {
     EXAMPLE_REVISION_2,
     EXAMPLE_REVISION_3
 } from '../../plugins/test-utils/index.mjs';
-import { describeParallel } from './config.ts';
+import './config.ts';
 
 type TestDocType = {
     id: string;
@@ -71,7 +71,7 @@ function createDocumentCache(
     return { cache, changes$ };
 }
 
-describeParallel('doc-cache.test.ts', () => {
+describe('doc-cache.test.ts', () => {
     describe('DocumentCache', () => {
         describe('.getCachedRxDocuments()', () => {
             it('should create a new document if not cached', () => {
@@ -137,6 +137,40 @@ describeParallel('doc-cache.test.ts', () => {
                 const result1 = cache.getCachedRxDocument(docData);
                 const result2 = cache.getCachedRxDocument(docData);
                 assert.strictEqual(result1, result2);
+            });
+            it('should differentiate by lwt even with the same revision', () => {
+                const { cache } = createDocumentCache();
+                const docData1 = createFakeDocData('doc1', EXAMPLE_REVISION_1, 100);
+                const docData2 = createFakeDocData('doc1', EXAMPLE_REVISION_1, 200);
+                const result1 = cache.getCachedRxDocument(docData1);
+                const result2 = cache.getCachedRxDocument(docData2);
+                assert.notStrictEqual(result1, result2);
+                assert.strictEqual((result2 as any)._data._meta.lwt, 200);
+                assert.strictEqual(cache.getCachedRxDocument(docData2), result2);
+            });
+            it('should keep caching both states when two states have the same revision but a different lwt', () => {
+                const { cache } = createDocumentCache();
+                const docData1 = createFakeDocData('doc1', EXAMPLE_REVISION_1, 100);
+                const docData2 = createFakeDocData('doc1', EXAMPLE_REVISION_1, 200);
+                const result1 = cache.getCachedRxDocument(docData1);
+                const result2 = cache.getCachedRxDocument(docData2);
+
+                /**
+                 * Adding the second state must not replace the first one,
+                 * otherwise the cache item could be removed while the first
+                 * RxDocument is still in use.
+                 */
+                assert.strictEqual(cache.getCachedRxDocument(docData1), result1);
+                assert.strictEqual(cache.getCachedRxDocument(docData2), result2);
+                assert.strictEqual(cache.getCachedRxDocuments([docData1])[0], result1);
+                assert.strictEqual(cache.getCachedRxDocuments([docData2])[0], result2);
+
+                const docData3 = createFakeDocData('doc1', EXAMPLE_REVISION_1, 300);
+                const result3 = cache.getCachedRxDocuments([docData3])[0];
+                assert.notStrictEqual(result3, result1);
+                assert.notStrictEqual(result3, result2);
+                assert.strictEqual(cache.getCachedRxDocument(docData3), result3);
+                assert.strictEqual(cache.getCachedRxDocument(docData1), result1);
             });
         });
 
@@ -210,6 +244,84 @@ describeParallel('doc-cache.test.ts', () => {
                 cache.processTasks();
                 const latest = cache.getLatestDocumentData('doc1');
                 assert.strictEqual(latest.name, 'FallbackName');
+            });
+            it('should not downgrade latestDoc when an older change event arrives out of order', () => {
+                /**
+                 * In multiInstance mode the changeStream merges the own writes
+                 * with the events from other instances that arrive over the
+                 * BroadcastChannel. Those events can arrive out of order, so an
+                 * older document state might be received after a newer one.
+                 * The cache must keep the newest state so that two instances
+                 * converge instead of diverging forever.
+                 * @link https://github.com/pubkey/rxdb/issues/8609
+                 */
+                const { cache, changes$ } = createDocumentCache();
+                const docDataOld = createFakeDocData('doc1', EXAMPLE_REVISION_1, 1, 'Alice', 30);
+                const docDataNew = createFakeDocData('doc1', EXAMPLE_REVISION_2, 2, 'Bob', 31);
+                cache.getCachedRxDocuments([docDataNew]);
+
+                // older event arrives after the newer state is already cached
+                changes$.next([{
+                    documentId: 'doc1',
+                    documentData: docDataOld,
+                    previousDocumentData: undefined,
+                    operation: 'INSERT',
+                    isLocal: false
+                } as any]);
+
+                cache.processTasks();
+                const latest = cache.getLatestDocumentData('doc1');
+                assert.strictEqual(latest.name, 'Bob');
+                assert.strictEqual(latest._rev, EXAMPLE_REVISION_2);
+            });
+            it('should accept a re-insert that restarts the revision chain after a cleanup', () => {
+                /**
+                 * When the cleanup purges the tombstone of a deleted document,
+                 * a re-insert of the same primary key starts a new revision chain
+                 * at height 1. The out-of-order protection must not treat that
+                 * state as older than the cached tombstone.
+                 * @link https://github.com/pubkey/rxdb/pull/8948
+                 */
+                const { cache, changes$ } = createDocumentCache();
+                const tombstone = createFakeDocData('doc1', EXAMPLE_REVISION_2, 2, 'Alice', 30);
+                tombstone._deleted = true;
+                cache.getCachedRxDocuments([tombstone]);
+
+                const reInserted = createFakeDocData('doc1', EXAMPLE_REVISION_1, 3, 'Bob', 31);
+                changes$.next([{
+                    documentId: 'doc1',
+                    documentData: reInserted,
+                    previousDocumentData: undefined,
+                    operation: 'INSERT',
+                    isLocal: false
+                } as any]);
+
+                cache.processTasks();
+                const latest = cache.getLatestDocumentData('doc1');
+                assert.strictEqual(latest._deleted, false);
+                assert.strictEqual(latest.name, 'Bob');
+                assert.strictEqual(latest._rev, EXAMPLE_REVISION_1);
+            });
+            it('should not resurrect a deleted document by an older change event', () => {
+                const { cache, changes$ } = createDocumentCache();
+                const tombstone = createFakeDocData('doc1', EXAMPLE_REVISION_2, 2, 'Alice', 30);
+                tombstone._deleted = true;
+                cache.getCachedRxDocuments([tombstone]);
+
+                // the insert happened before the delete, so it must not win
+                const staleInsert = createFakeDocData('doc1', EXAMPLE_REVISION_1, 1, 'Bob', 31);
+                changes$.next([{
+                    documentId: 'doc1',
+                    documentData: staleInsert,
+                    previousDocumentData: undefined,
+                    operation: 'INSERT',
+                    isLocal: false
+                } as any]);
+
+                cache.processTasks();
+                const latest = cache.getLatestDocumentData('doc1');
+                assert.strictEqual(latest._deleted, true);
+                assert.strictEqual(latest._rev, EXAMPLE_REVISION_2);
             });
             it('should ignore change events for documents not in cache', () => {
                 const { cache, changes$ } = createDocumentCache();

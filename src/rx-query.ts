@@ -49,6 +49,7 @@ import type {
     Reactified
 } from './types/index.d.ts';
 import { calculateNewResults } from './event-reduce.ts';
+import type { EventReduceResultPos } from './event-reduce.ts';
 import { triggerCacheReplacement } from './query-cache.ts';
 import {
     getQueryMatcher,
@@ -433,13 +434,16 @@ export class RxQueryBase<
          * to avoid the expensive normalizeMangoQuery + sortObject + JSON.stringify.
          * The selector structure is guaranteed by findByIds() which always creates
          * { [primaryPath]: { $in: ids } }
+         *
+         * @performance The ids are not sorted because sorting
+         * is expensive for many ids. Also the order of the ids
+         * defines the iteration order of the result Map, so queries
+         * with a different id order must not share the same cache key.
          */
         let value: string;
         if (this.op === 'findByIds') {
             const ids: string[] = (this.mangoQuery.selector as any)[this.collection.schema.primaryPath].$in;
-            // slice() is needed because sort() mutates the array in-place
-            const sortedIds = ids.slice().sort();
-            value = '|findByIds|' + JSON.stringify(sortedIds);
+            value = '|findByIds|' + JSON.stringify(ids);
         } else {
             const stringObj = sortObject({
                 op: this.op,
@@ -758,10 +762,13 @@ function __ensureEqual<RxDocType>(rxQuery: RxQueryBase<RxDocType, any>): Promise
                 if (eventReduceResult.runFullQueryAgain) {
                     // could not calculate the new results, execute must be done
                     mustReExec = true;
-                } else if (eventReduceResult.changed) {
-                    // we got the new results, we do not have to re-execute, mustReExec stays false
-                    ret = true; // true because results changed
-                    rxQuery._setResultData(eventReduceResult.newResults as any);
+                } else {
+                    const positiveResult = eventReduceResult as EventReduceResultPos<any>;
+                    if (positiveResult.changed) {
+                        // we got the new results, we do not have to re-execute, mustReExec stays false
+                        ret = true; // true because results changed
+                        rxQuery._setResultData(positiveResult.newResults as any);
+                    }
                 }
             }
         }

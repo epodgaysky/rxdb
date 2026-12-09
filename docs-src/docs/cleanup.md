@@ -5,7 +5,9 @@ description: Optimize storage and speed up queries with RxDB's Cleanup Plugin, a
 image: /headers/cleanup.jpg
 ---
 
-
+import {Faq, FaqItem} from '@site/src/components/faq';
+import {DocsAnimation} from '@site/src/components/docs-animation';
+import {CleanupSweep} from '@site/src/components/animations/cleanup-sweep';
 
 # 🧹 Cleanup
 
@@ -15,6 +17,10 @@ This ensures that when a client is [offline](./offline-first.md), the deletion s
 Keeping too many deleted documents in the storage, can slow down queries or fill up too much disc space.
 With the cleanup plugin, RxDB will run cleanup cycles that clean up deleted documents when it can be done safely.
 
+
+<DocsAnimation subtitle="Deleted documents removed by the cleanup">
+<CleanupSweep />
+</DocsAnimation>
 
 ## Installation
 
@@ -119,9 +125,12 @@ await myRxCollection.cleanup(0);
 
 ## FAQ
 
-<details>
-    <summary>When does the cleanup run</summary>
+<Faq>
+<FaqItem question="When does the cleanup run">
+
 <div>
   The cleanup cycles are optimized to run only when the database is idle and it is unlikely that another database interaction performance will be decreased in the meantime. For example, by default, the cleanup does not run in the first 60 seconds of the creation of a collection to ensure the initial page load of your website does not slow down. Also, we use mechanisms like the `requestIdleCallback()` API to improve the correct timing of the cleanup cycle.
 </div>
-</details>
+
+</FaqItem>
+</Faq>

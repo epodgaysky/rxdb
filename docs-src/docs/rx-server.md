@@ -6,10 +6,17 @@ image: /headers/rx-server.jpg
 ---
 
 import {HeadlineWithIcon} from '@site/src/components/headline-with-icon';
+import {Faq, FaqItem} from '@site/src/components/faq';
+import {DocsAnimation} from '@site/src/components/docs-animation';
+import {RxServerRack} from '@site/src/components/animations/rx-server-rack';
 
 # <HeadlineWithIcon h1 icon={<img src="/files/icons/server.svg" alt="Server" />}>RxDB Server</HeadlineWithIcon>
 
 The RxDB Server Plugin makes it possible to spawn a server on top of a RxDB database that offers multiple types of endpoints for various usages. It can spawn basic CRUD REST endpoints or even realtime replication endpoints that can be used by the client devices to replicate data. The RxServer plugin is designed to be used in Node.js but you can also use it in Deno, Bun or the [Electron](./electron-database.md) "main" process. You can use it either as a **standalone server** or add it on top of an **existing http server** (like express) in nodejs.
+
+<DocsAnimation subtitle="Clients replicating and querying through RxServer endpoints">
+<RxServerRack />
+</DocsAnimation>
 
 ## Starting a RxServer
 
@@ -327,8 +334,9 @@ To [detect and handle conflicts](./replication.md#conflict-handling), the confli
 
 ## FAQ
 
-<details>
-    <summary>Why are the server plugins in a different github repo and npm package?</summary>
+<Faq>
+<FaqItem question="Why are the server plugins in a different github repo and npm package?">
+
     <div>
     The RxServer and its other plugins are in a different github repository because:
     <ul>
@@ -340,12 +348,14 @@ To [detect and handle conflicts](./replication.md#conflict-handling), the confli
         </li>
     </ul>
     </div>
-</details>
 
-<details>
-    <summary>Why can't endpoints be added dynamically?</summary>
+</FaqItem>
+<FaqItem question="Why can't endpoints be added dynamically?">
+
     <div>
     After `RxServer.start()` is called, you can no longer add endpoints. This is because many of the supported
     server libraries do <a href="https://github.com/fastify/fastify/issues/1771">not allow dynamic routing</a> for performance and security reasons. 
     </div>
-</details>
+
+</FaqItem>
+</Faq>
