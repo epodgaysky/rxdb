@@ -5,6 +5,7 @@ import {
 } from 'rxjs';
 
 import {
+    clone,
     ucfirst,
     flatClone,
     promiseSeries,
@@ -66,6 +67,9 @@ import type {
     RxDatabase,
     RxQuery,
     RxDocument,
+    RxWriteInput,
+    RxBulkRemoveEntry,
+    PlainSimpleJsonObject,
     RxDumpCollection,
     RxDumpCollectionAny,
     RxDumpOptions,
@@ -86,7 +90,7 @@ import type {
     RxLocalDocumentData,
     RxConflictHandler,
     MaybePromise,
-    CRDTEntry,
+    CRDTWrite,
     MangoQuerySelectorAndIndex,
     MigrationStrategies,
     WebMCPOptions,
@@ -114,6 +118,7 @@ import { overwritable } from './overwritable.ts';
 import type { RxPipeline, RxPipelineOptions } from './plugins/pipeline/index.ts';
 import { defaultConflictHandler } from './replication-protocol/default-conflict-handler.ts';
 import { rxChangeEventBulkToRxChangeEvents } from './rx-change-event.ts';
+import { setPushContextInMeta, snapshotWriteContext, movePushContextToMeta } from './push-context.ts';
 
 const HOOKS_WHEN = ['pre', 'post'] as const;
 type HookWhenType = typeof HOOKS_WHEN[number];
@@ -295,7 +300,8 @@ export class RxCollectionBase<
             this.storageInstance,
             this.schema.primaryPath,
             (newData, oldData) => beforeDocumentUpdateWrite(this as any, newData, oldData),
-            result => this._runHooks('post', 'save', result, this._docCache.getCachedRxDocument(result))
+            result => this._runHooks('post', 'save', result, this._docCache.getCachedRxDocument(result)),
+            this.schema.hasPushContext
         );
 
         this.$ = this.eventBulks$.pipe(
@@ -387,7 +393,7 @@ export class RxCollectionBase<
     }
 
     async insert(
-        json: RxDocumentType | RxDocument
+        json: RxWriteInput<RxDocumentType> | RxDocument
     ): Promise<RxDocument<RxDocumentType, OrmMethods, Reactivity>> {
         isWriteAllowed(this);
         const writeResult = await this.bulkInsert([json as any]);
@@ -399,7 +405,7 @@ export class RxCollectionBase<
     }
 
     async insertIfNotExists(
-        json: RxDocumentType | RxDocument
+        json: RxWriteInput<RxDocumentType> | RxDocument
     ): Promise<RxDocument<RxDocumentType, OrmMethods, Reactivity>> {
         const writeResult = await this.bulkInsert([json as any]);
         if (writeResult.error.length > 0) {
@@ -416,7 +422,7 @@ export class RxCollectionBase<
     }
 
     async bulkInsert(
-        docsData: RxDocumentType[]
+        docsData: (RxWriteInput<RxDocumentType> | RxDocument)[]
     ): Promise<{
         success: RxDocument<RxDocumentType, OrmMethods, Reactivity>[];
         error: RxStorageWriteError<RxDocumentType>[];
@@ -447,6 +453,7 @@ export class RxCollectionBase<
             insertRows = await Promise.all(
                 docsData.map(docData => {
                     const useDocData = fillObjectDataBeforeInsert(this.schema, docData, true);
+                    movePushContextToMeta(useDocData, this.schema.hasPushContext);
                     return this._runHooks('pre', 'insert', useDocData)
                         .then(() => {
                             if (typeof this.schema.jsonSchema.primaryKey !== 'string') {
@@ -467,6 +474,7 @@ export class RxCollectionBase<
             for (let index = 0; index < docsData.length; index++) {
                 const docData = docsData[index];
                 const useDocData = fillObjectDataBeforeInsert(schema, docData);
+                movePushContextToMeta(useDocData, schema.hasPushContext);
                 ids.add((useDocData as any)[primaryPath]);
                 insertRows[index] = { document: useDocData };
             }
@@ -572,7 +580,7 @@ export class RxCollectionBase<
          * or by directly providing the RxDocument instances
          * if you have them already. This improves performance a bit.
          */
-        idsOrDocs: string[] | RxDocument<RxDocumentType>[]
+        idsOrDocs: RxBulkRemoveEntry<RxDocumentType, OrmMethods, Reactivity>[]
     ): Promise<{
         success: RxDocument<RxDocumentType, OrmMethods, Reactivity>[];
         error: RxStorageWriteError<RxDocumentType>[];
@@ -589,13 +597,33 @@ export class RxCollectionBase<
                 error: []
             };
         }
-
-        let rxDocumentMap: Map<string, RxDocument<RxDocumentType, OrmMethods, Reactivity>>;
-        if (typeof idsOrDocs[0] === 'string') {
-            rxDocumentMap = await this.findByIds(idsOrDocs as string[]).exec();
-        } else {
-            rxDocumentMap = new Map();
-            (idsOrDocs as RxDocument<RxDocumentType, OrmMethods, Reactivity>[]).forEach(d => rxDocumentMap.set(d.primary, d));
+        const contextById = new Map<string, PlainSimpleJsonObject | undefined>();
+        const rxDocumentMap = new Map<string, RxDocument<RxDocumentType, OrmMethods, Reactivity>>();
+        const idsToFind = new Set<string>();
+        for (const entry of idsOrDocs) {
+            if (typeof entry === 'string') {
+                idsToFind.add(entry);
+                contextById.delete(entry);
+            } else if ('isInstanceOfRxDocument' in entry) {
+                rxDocumentMap.set(entry.primary, entry);
+                contextById.delete(entry.primary);
+            } else {
+                const id = 'document' in entry ? entry.document.primary : entry.id;
+                if ('document' in entry) {
+                    rxDocumentMap.set(id, entry.document);
+                } else {
+                    idsToFind.add(id);
+                }
+                if (this.schema.hasPushContext) {
+                    contextById.set(id, clone(entry.pushContext as PlainSimpleJsonObject | undefined));
+                }
+            }
+        }
+        if (idsToFind.size > 0) {
+            const found = await this.findByIds(Array.from(idsToFind)).exec();
+            found.forEach((doc, id) => {
+                rxDocumentMap.set(id, doc);
+            });
         }
 
         const docsData: RxDocumentData<RxDocumentType>[] = [];
@@ -615,6 +643,11 @@ export class RxCollectionBase<
         const removeDocs: BulkWriteRow<RxDocumentType>[] = docsData.map(doc => {
             const writeDoc = flatClone(doc);
             writeDoc._deleted = true;
+            const pushContext = contextById.get(doc[primaryPath] as string);
+            if (doc._meta.pushContext || pushContext !== undefined) {
+                writeDoc._meta = flatClone(doc._meta);
+                setPushContextInMeta(writeDoc._meta, pushContext);
+            }
             return {
                 previous: doc,
                 document: writeDoc
@@ -662,18 +695,18 @@ export class RxCollectionBase<
     /**
      * same as bulkInsert but overwrites existing document with same primary
      */
-    async bulkUpsert(docsData: Partial<RxDocumentType>[], options?: UpsertOptions): Promise<{
+    async bulkUpsert(docsData: RxWriteInput<Partial<RxDocumentType>, RxDocumentType>[], options?: UpsertOptions): Promise<{
         success: RxDocument<RxDocumentType, OrmMethods, Reactivity>[];
         error: RxStorageWriteError<RxDocumentType>[];
     }> {
         isWriteAllowed(this);
-        const insertData: RxDocumentType[] = [];
+        const insertData: RxWriteInput<RxDocumentType>[] = [];
         const useJsonByDocId: Map<string, RxDocumentType> = new Map();
 
         // First pass: synchronous work — schema filling and primary key validation
         const preparedDocs: RxDocumentType[] = [];
         for (const docData of docsData) {
-            const useJson = fillObjectDataBeforeInsert(this.schema, docData);
+            const useJson = fillObjectDataBeforeInsert(this.schema, snapshotWriteContext(docData, this.schema.hasPushContext));
             const primary: string = useJson[this.schema.primaryPath] as any;
             if (!primary) {
                 throw newRxError('COL3', {
@@ -710,7 +743,7 @@ export class RxCollectionBase<
         for (const useJson of preparedDocs) {
             const primary: string = (useJson as any)[this.schema.primaryPath];
             useJsonByDocId.set(primary, useJson);
-            insertData.push(useJson);
+            insertData.push(useJson as RxWriteInput<RxDocumentType>);
         }
 
         const insertResult = await this.bulkInsert(insertData);
@@ -755,7 +788,7 @@ export class RxCollectionBase<
     /**
      * same as insert but overwrites existing document with same primary
      */
-    async upsert(json: Partial<RxDocumentType>, options?: UpsertOptions): Promise<RxDocument<RxDocumentType, OrmMethods, Reactivity>> {
+    async upsert(json: RxWriteInput<Partial<RxDocumentType>, RxDocumentType>, options?: UpsertOptions): Promise<RxDocument<RxDocumentType, OrmMethods, Reactivity>> {
         isWriteAllowed(this);
         const bulkResult = await this.bulkUpsert([json], options);
         throwIfIsStorageWriteError<RxDocumentType>(
@@ -770,9 +803,9 @@ export class RxCollectionBase<
     /**
      * upserts to a RxDocument, uses incrementalModify if document already exists
      */
-    incrementalUpsert(json: Partial<RxDocumentType>, options?: UpsertOptions): Promise<RxDocument<RxDocumentType, OrmMethods, Reactivity>> {
+    incrementalUpsert(json: RxWriteInput<Partial<RxDocumentType>, RxDocumentType>, options?: UpsertOptions): Promise<RxDocument<RxDocumentType, OrmMethods, Reactivity>> {
         isWriteAllowed(this);
-        const useJson = fillObjectDataBeforeInsert(this.schema, json);
+        const useJson = fillObjectDataBeforeInsert(this.schema, snapshotWriteContext(json, this.schema.hasPushContext));
         const primary: string = useJson[this.schema.primaryPath] as any;
         if (!primary) {
             throw newRxError('COL4', {
@@ -956,7 +989,7 @@ export class RxCollectionBase<
         throw pluginMissing('webmcp');
     }
 
-    insertCRDT(_updateObj: CRDTEntry<any> | CRDTEntry<any>[]): RxDocument<RxDocumentType, OrmMethods, Reactivity> {
+    insertCRDT(_updateObj: CRDTWrite<RxDocumentType>): RxDocument<RxDocumentType, OrmMethods, Reactivity> {
         throw pluginMissing('crdt');
     }
 

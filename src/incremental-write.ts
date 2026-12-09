@@ -54,7 +54,8 @@ export class IncrementalWriteQueue<RxDocType> {
         public readonly primaryPath: StringKeys<RxDocumentData<RxDocType>>,
         // can be used to run hooks etc.
         public readonly preWrite: (newData: RxDocumentData<RxDocType>, oldData: RxDocumentData<RxDocType>) => MaybePromise<void>,
-        public readonly postWrite: (docData: RxDocumentData<RxDocType>) => void
+        public readonly postWrite: (docData: RxDocumentData<RxDocType>) => void,
+        public readonly hasPushContext = false
 
     ) { }
 
@@ -104,14 +105,11 @@ export class IncrementalWriteQueue<RxDocType> {
                         let newData = oldData;
                         for (const item of items) {
                             try {
-                                newData = await item.modifier(
-                                    /**
-                                     * We have to clone() each time because the modifier
-                                     * might throw while it already changed some properties
-                                     * of the document.
-                                     */
-                                    clone(newData)
-                                ) as any;
+                                const input = clone(newData);
+                                if (this.hasPushContext) {
+                                    delete (input as { pushContext?: unknown; }).pushContext;
+                                }
+                                newData = await item.modifier(input) as RxDocumentData<RxDocType>;
                             } catch (err: any) {
                                 item.reject(err);
                                 item.reject = () => { };
@@ -119,6 +117,9 @@ export class IncrementalWriteQueue<RxDocType> {
                             }
                         }
 
+                        if (this.hasPushContext && newData === oldData) {
+                            return;
+                        }
                         try {
                             await this.preWrite(newData, oldData);
                         } catch (err: any) {
